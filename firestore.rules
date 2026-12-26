@@ -1,0 +1,321 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Shared Primitives ──
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email.lower() == 'qm.pcb26@gmail.com';
+    }
+
+    function userDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerified() && userDocExists() && userDoc().role == 'admin' && userDoc().active == true);
+    }
+
+    function isActiveStaff() {
+      return isBootstrapAdmin()
+        || (isVerified() && userDocExists() && userDoc().active == true && userDoc().role in ['admin', 'sales', 'rni', 'costing', 'planner', 'cbo']);
+    }
+
+    function userRole() {
+      return isBootstrapAdmin() ? 'admin' : (userDocExists() ? userDoc().role : 'pending');
+    }
+
+    function hasRole(role) {
+      return isAdmin() || (isActiveStaff() && userDoc().role == role);
+    }
+
+    function emailGrantKey() {
+      return request.auth.token.email.lower().replace('[^a-z0-9_-]', '_');
+    }
+
+    function hasValidGrantForRole(role) {
+      return exists(/databases/$(database)/documents/roleGrants/$(emailGrantKey()))
+        && get(/databases/$(database)/documents/roleGrants/$(emailGrantKey())).data.active == true
+        && get(/databases/$(database)/documents/roleGrants/$(emailGrantKey())).data.email == request.auth.token.email.lower()
+        && get(/databases/$(database)/documents/roleGrants/$(emailGrantKey())).data.role == role;
+    }
+
+    // ── Entity Validation Blueprints ──
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'staffId', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'staffId', 'role', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.staffId is string && data.staffId.size() <= 60
+        && data.role in ['admin', 'sales', 'rni', 'costing', 'planner', 'cbo', 'pending']
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoleGrant(data) {
+      return data.keys().hasAll(['email', 'displayName', 'staffId', 'role', 'active', 'assignedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'staffId', 'role', 'active', 'assignedBy', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.staffId is string && data.staffId.size() <= 60
+        && data.role in ['admin', 'sales', 'rni', 'costing', 'planner', 'cbo']
+        && data.active is bool
+        && isValidId(data.assignedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCostingJob(data) {
+      return data.keys().hasAll(['id', 'no', 'stage', 'u', 'd', 'bom', 'history', 'createdByUid', 'createdByRole', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'no', 'stage', 'u', 'd', 'bom', 'history', 'createdByUid', 'createdByRole', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.no is string && data.no.size() >= 3 && data.no.size() <= 40
+        && data.stage is int && data.stage >= 0 && data.stage <= 7
+        && data.u is number
+        && data.d is map && data.d.size() <= 120
+        && data.bom is list && data.bom.size() <= 200 && (data.bom.size() == 0 || data.bom[0] is map)
+        && data.history is list && data.history.size() <= 100 && (data.history.size() == 0 || data.history[0] is map)
+        && isValidId(data.createdByUid)
+        && data.createdByRole in ['admin', 'sales', 'rni', 'costing', 'planner', 'cbo']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStageNotification(data) {
+      return data.keys().hasAll([
+          'id', 'jobId', 'jobNo', 'itemName', 'customer', 'fromStage', 'toStage',
+          'fromRole', 'targetRole', 'recipientRoles', 'action', 'message',
+          'actorUid', 'actorName', 'readByUids', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'jobId', 'jobNo', 'itemName', 'customer', 'fromStage', 'toStage',
+          'fromRole', 'targetRole', 'recipientRoles', 'action', 'message',
+          'actorUid', 'actorName', 'readByUids', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.jobId)
+        && data.jobNo is string && data.jobNo.size() >= 1 && data.jobNo.size() <= 40
+        && data.itemName is string && data.itemName.size() <= 200
+        && data.customer is string && data.customer.size() <= 200
+        && data.fromStage is int && data.fromStage >= 0 && data.fromStage <= 7
+        && data.toStage is int && data.toStage >= 0 && data.toStage <= 7
+        && data.fromRole in ['admin', 'sales', 'rni', 'costing', 'planner', 'cbo']
+        && data.targetRole in ['admin', 'sales', 'rni', 'costing', 'planner', 'cbo']
+        && data.recipientRoles is list
+        && data.recipientRoles.size() >= 2
+        && data.recipientRoles.size() <= 6
+        && data.recipientRoles[0] is string
+        && data.recipientRoles.hasAll(['cbo', 'admin'])
+        && data.recipientRoles.hasOnly(['admin', 'sales', 'rni', 'costing', 'planner', 'cbo'])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
+        && isValidId(data.actorUid)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.readByUids is list && data.readByUids.size() <= 50 && (data.readByUids.size() == 0 || data.readByUids[0] is string)
+        && data.createdAt is timestamp;
+    }
+
+    function canEditStage(stage) {
+      return (stage == 0 && hasRole('sales'))
+        || (stage == 1 && hasRole('rni'))
+        || (stage == 2 && hasRole('costing'))
+        || (stage == 3 && hasRole('cbo'))
+        || (stage == 4 && hasRole('sales'))
+        || (stage == 5 && hasRole('planner'));
+    }
+
+    function isValidStageTransition(cur, next) {
+      return next == cur
+        || next == cur + 1
+        || (cur > 0 && next == cur - 1)
+        || (cur > 0 && next == 7);
+    }
+
+    // ── /users/{userId} (PII protected: owner or admin only) ──
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && (
+              (incoming().role == 'pending' && incoming().active == true)
+              || (incoming().active == true && hasValidGrantForRole(incoming().role))
+            )
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'displayName', 'staffId', 'updatedAt']))
+          || (
+            request.auth.uid == userId
+            && incoming().email == existing().email
+            && existing().role == 'pending'
+            && hasValidGrantForRole(incoming().role)
+            && incoming().active == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'active', 'displayName', 'staffId', 'updatedAt'])
+          )
+          || (
+            request.auth.uid == userId
+            && incoming().email == existing().email
+            && incoming().role == existing().role
+            && incoming().active == existing().active
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'staffId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // ── /roleGrants/{grantId} (Admin-managed email role grants) ──
+    match /roleGrants/{grantId} {
+      allow get: if isVerified() && isValidId(grantId) && (
+        isAdmin()
+        || (
+          grantId == emailGrantKey()
+          && (resource == null || existing().email == request.auth.token.email.lower())
+        )
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(grantId)
+        && isValidRoleGrant(incoming())
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(grantId)
+        && isValidRoleGrant(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'staffId', 'role', 'active', 'assignedBy', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(grantId);
+    }
+
+    // ── /jobs/{jobId} (Shared sequential PCB & PCBA costing sheets) ──
+    match /jobs/{jobId} {
+      allow get: if isActiveStaff() && isValidId(jobId);
+      allow list: if isActiveStaff();
+
+      allow create: if isVerified()
+        && isValidId(jobId)
+        && isValidCostingJob(incoming())
+        && incoming().id == jobId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (hasRole('sales') && incoming().createdByRole == 'sales' && incoming().stage == 0)
+        );
+
+      allow update: if isVerified()
+        && isValidId(jobId)
+        && isValidCostingJob(incoming())
+        && incoming().id == existing().id
+        && incoming().no == existing().no
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdByRole == existing().createdByRole
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'u', 'd', 'bom', 'history', 'updatedAt']))
+          || (
+            existing().stage < 6
+            && canEditStage(existing().stage)
+            && isValidStageTransition(existing().stage, incoming().stage)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'u', 'd', 'bom', 'history', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerified()
+        && isValidId(jobId)
+        && (isAdmin() || (hasRole('sales') && existing().stage == 0 && existing().createdByUid == request.auth.uid));
+    }
+
+    // ── /notifications/{notifId} (Stage notifications: Target Role + CBO + Admin) ──
+    match /notifications/{notifId} {
+      allow get: if isActiveStaff() && isValidId(notifId) && (
+        isAdmin() || userRole() in existing().recipientRoles
+      );
+      allow list: if isActiveStaff() && (
+        isAdmin() || userRole() in resource.data.recipientRoles
+      );
+
+      allow create: if isActiveStaff()
+        && isValidId(notifId)
+        && isValidStageNotification(incoming())
+        && incoming().id == notifId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().readByUids.size() == 0
+        && (
+          exists(/databases/$(database)/documents/jobs/$(incoming().jobId))
+          || existsAfter(/databases/$(database)/documents/jobs/$(incoming().jobId))
+        );
+
+      allow update: if isActiveStaff()
+        && isValidId(notifId)
+        && (isAdmin() || userRole() in existing().recipientRoles)
+        && isValidStageNotification(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['readByUids'])
+        && incoming().readByUids.hasAll(existing().readByUids)
+        && request.auth.uid in incoming().readByUids
+        && incoming().readByUids.size() <= existing().readByUids.size() + 1;
+
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+  }
+}

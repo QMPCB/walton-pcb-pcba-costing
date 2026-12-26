@@ -1,0 +1,6 @@
+{
+  "name": "Walton PCB & PCBA Costing",
+  "description": "Budgeted cost statement, BOM costing, and multi-stage approval workflow for Walton Hi-Tech Industries PLC PCB and PCBA manufacturing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

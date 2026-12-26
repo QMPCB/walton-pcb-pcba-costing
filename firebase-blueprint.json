@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated user account and assigned department role.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "staffId": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "sales", "rni", "costing", "planner", "cbo", "pending"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "staffId", "role", "active", "createdAt", "updatedAt"]
+    },
+    "RoleGrant": {
+      "title": "Role Grant",
+      "description": "Admin-provisioned email-to-role assignment for staff onboarding.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "staffId": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "sales", "rni", "costing", "planner", "cbo"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "assignedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "staffId", "role", "active", "assignedBy", "createdAt", "updatedAt"]
+    },
+    "CostingJob": {
+      "title": "Costing Job",
+      "description": "Sequential multi-department PCB or PCBA costing job record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "no": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "stage": {
+          "type": "number",
+          "description": "0=Sales, 1=R&I, 2=Costing, 3=Sales Confirm, 4=Planner, 5=CBO, 6=Approved, 7=Rejected"
+        },
+        "u": {
+          "type": "number"
+        },
+        "d": {
+          "type": "object",
+          "description": "Structured form fields for all 6 workflow stages."
+        },
+        "bom": {
+          "type": "array",
+          "description": "Approximate BOM line items (bounded <= 200 items)."
+        },
+        "history": {
+          "type": "array",
+          "description": "Audit trail of stage transitions (bounded <= 100 entries)."
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByRole": {
+          "type": "string",
+          "enum": ["admin", "sales", "rni", "costing", "planner", "cbo"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "no", "stage", "u", "d", "bom", "history", "createdByUid", "createdByRole", "createdAt", "updatedAt"]
+    },
+    "StageNotification": {
+      "title": "Stage Notification",
+      "description": "Role-targeted notification emitted on every workflow transition; always includes CBO and Admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jobNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "itemName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "customer": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "fromStage": {
+          "type": "number"
+        },
+        "toStage": {
+          "type": "number"
+        },
+        "fromRole": {
+          "type": "string",
+          "enum": ["admin", "sales", "rni", "costing", "planner", "cbo"]
+        },
+        "targetRole": {
+          "type": "string",
+          "enum": ["admin", "sales", "rni", "costing", "planner", "cbo"]
+        },
+        "recipientRoles": {
+          "type": "array",
+          "description": "Roles notified by this event (targetRole + cbo + admin, bounded <= 6)."
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "readByUids": {
+          "type": "array",
+          "description": "UIDs of users who acknowledged this notification (bounded <= 50)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "jobId",
+        "jobNo",
+        "itemName",
+        "customer",
+        "fromStage",
+        "toStage",
+        "fromRole",
+        "targetRole",
+        "recipientRoles",
+        "action",
+        "message",
+        "actorUid",
+        "actorName",
+        "readByUids",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile & role assignments (PII protected: owner or admin only)."
+    },
+    "/roleGrants/{grantId}": {
+      "schema": { "$ref": "#/entities/RoleGrant" },
+      "description": "Admin-assigned role grants keyed by sanitized lowercase email."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/CostingJob" },
+      "description": "Shared PCB & PCBA costing sheets with stage-enforced RBAC."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/StageNotification" },
+      "description": "Workflow notifications routed to next stage role + CBO + Admin."
+    }
+  }
+}
